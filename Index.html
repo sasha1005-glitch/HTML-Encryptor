@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>VIP 專屬保障檢視｜加密工具</title>
+  <style>
+    /* 整體頁面與卡片視覺樣式 */
+    body {
+      font-family: system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif;
+      background: #f6f7f9;
+      color: #142039;
+      margin: 0;
+      padding: 24px 16px;
+      line-height: 1.5;
+    }
+    main {
+      max-width: 760px;
+      margin: auto;
+      background: #ffffff;
+      padding: 28px;
+      border-radius: 24px;
+      box-shadow: 0 8px 30px rgba(23, 40, 59, 0.09);
+      border-top: 8px solid #0064bb;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      color: #142039;
+    }
+    h2 {
+      margin: 26px 0 10px;
+      font-size: 19px;
+      color: #142039;
+    }
+    .version-badge {
+      color: #0064bb;
+      font-weight: 700;
+      margin: 0 0 12px;
+      font-size: 15px;
+    }
+    label {
+      display: block;
+      margin: 16px 0 6px;
+      font-weight: 700;
+      font-size: 15px;
+    }
+    input, button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 13px 14px;
+      border: 1px solid #bccddd;
+      border-radius: 10px;
+      font: inherit;
+    }
+    input:focus {
+      outline: none;
+      border-color: #0064bb;
+      box-shadow: 0 0 0 3px rgba(0, 100, 187, 0.14);
+    }
+    button {
+      background: #0064bb;
+      color: #ffffff;
+      font-weight: 700;
+      margin-top: 20px;
+      border: 0;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button:hover {
+      background: #004e94;
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    small {
+      color: #52637a;
+      display: block;
+      margin-top: 12px;
+      line-height: 1.6;
+      font-size: 13px;
+    }
+    .cover-note {
+      font-size: 14px;
+      color: #42516b;
+      margin-top: 12px;
+    }
+    code {
+      background: #eef3f8;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    iframe {
+      width: 100%;
+      height: 540px;
+      border: 1px solid #dce4ee;
+      border-radius: 18px;
+      margin-top: 8px;
+      background: #f8f9fa;
+    }
+    #status {
+      font-weight: 700;
+      color: #0064bb;
+      margin-top: 14px;
+      min-height: 22px;
+    }
+    #status.error {
+      color: #b91c1c;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>VIP 專屬保障檢視｜加密工具</h1>
+    <p class="version-badge">LINE 封面修正版 v3（民國出生年月日 7 碼密碼版）</p>
+    <p>選擇原始 HTML 建議書，設定稱呼及 7 碼出生年月日密碼，產生獨立加密網頁。</p>
+
+    <label for="file">原始 HTML 檔案</label>
+    <input id="file" type="file" accept=".html,.htm,text/html">
+
+    <label for="name">客戶稱呼（選填，只輸入姓氏與稱謂）</label>
+    <input id="name" type="text" placeholder="例如：張小姐" maxlength="20">
+
+    <label for="pw">客戶密碼（出生年月日共 7 碼）</label>
+    <input id="pw" type="password" inputmode="numeric" maxlength="7" placeholder="例如：0750815" autocomplete="new-password">
+
+    <label for="admin">管理員密碼（選填，至少 12 碼）</label>
+    <input id="admin" type="password" autocomplete="new-password" placeholder="選填：輸入至少 12 碼備用管理密碼">
+
+    <label for="filename">輸出檔名</label>
+    <input id="filename" type="text" value="vip-report.html">
+
+    <button id="go" type="button">產生加密 HTML 並下載</button>
+    <p id="status" role="status"></p>
+
+    <small>提示：客戶密碼固定為 7 碼數字（前 3 碼民國年＋2 碼月＋2 碼日）。稱呼是公開資訊；請勿在原始檔內引用含個資的公開資源。需在支援 Web Crypto 的安全環境執行（例如 HTTPS）。</small>
+    <p class="cover-note">LINE 封面：請將 <code>vip-cover.jpg</code> 與本工具及輸出網頁放在 GitHub Pages（<code>HTML-Encryptor</code>）的同一個資料夾。</p>
+
+    <h2>客戶畫面預覽</h2>
+    <iframe id="preview" sandbox="allow-scripts" title="客戶解鎖畫面即時預覽"></iframe>
+  </main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const b64 = a => {
+      let s = '';
+      for (let i = 0; i < a.length; i += 8192) {
+        s += String.fromCharCode(...a.subarray(i, i + 8192));
+      }
+      return btoa(s);
+    };
+    const enc = new TextEncoder();
+    const rounds = 600000;
+
+    // 限制客戶密碼欄位只能輸入數字且最多 7 碼
+    $('pw').addEventListener('input', function () {
+      this.value = this.value.replace(/\D/g, '').slice(0, 7);
+    });
+
+    /**
+     * 產生客戶收到的獨立加密 HTML 網頁（包含 OpenGraph LINE 預覽設定與 7 碼出生年月日解鎖介面）
+     */
+    function page(name, data) {
+      const cover = "https://sasha1005-glitch.github.io/HTML-Encryptor/vip-cover.jpg";
+      const title = (name ? name : '') + '專屬保障檢視報告';
+      return `<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="保單健檢・保障補強建議（請輸入出生年月日 7 碼解鎖）">
+<meta property="og:type" content="website">
+<meta property="og:image" content="${esc(cover)}">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<title>${esc(title)}</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100svh;
+    display: grid;
+    place-items: center;
+    padding: 5vw;
+    background: #f8f9fa;
+    font-family: system-ui, 'PingFang TC', sans-serif;
+    color: #101c35;
+  }
+  .card {
+    width: min(100%, 1200px);
+    background: white;
+    border-radius: clamp(24px, 4vw, 60px);
+    overflow: hidden;
+    box-shadow: 0 14px 35px #1b34452b;
+    text-align: center;
+  }
+  .stripe {
+    height: clamp(8px, 1.3vw, 17px);
+    background: linear-gradient(90deg, #ffba00 0 32.5%, #72bf32 32.5% 68%, #0066bf 68%);
+  }
+  .inside {
+    padding: clamp(18px, 3vw, 36px) 9% 24px;
+  }
+  .lock {
+    display: grid;
+    place-items: center;
+    width: clamp(72px, 10vw, 145px);
+    aspect-ratio: 1;
+    margin: auto;
+    background: #e0effb;
+    border: 2px solid #c9dff2;
+    border-radius: 23%;
+    color: #0664ba;
+  }
+  .tag {
+    display: inline-block;
+    background: #e0effb;
+    color: #005bb5;
+    border-radius: 100px;
+    font-size: clamp(15px, 2.7vw, 38px);
+    font-weight: 800;
+    padding: 8px 5%;
+    margin: 13px 0;
+  }
+  h1 {
+    font-size: clamp(24px, 4.6vw, 72px);
+    line-height: 1.2;
+    margin: 8px 0 14px;
+    font-weight: 900;
+  }
+  .sub {
+    display: flex;
+    align-items: center;
+    gap: 3%;
+    justify-content: center;
+    color: #315c88;
+    font-size: clamp(17px, 3.2vw, 48px);
+    font-weight: 800;
+  }
+  .sub:before, .sub:after {
+    content: '';
+    height: 3px;
+    background: #a9c8e3;
+    flex: 1;
+    max-width: 130px;
+  }
+  p {
+    font-size: clamp(15px, 2.4vw, 34px);
+    color: #42516b;
+    margin: 18px 0;
+  }
+  button {
+    width: 100%;
+    border: 0;
+    border-radius: clamp(15px, 2.5vw, 35px);
+    padding: 14px 8px;
+    background: linear-gradient(#0072c9, #004fb2);
+    color: white;
+    font: 800 clamp(19px, 3.5vw, 50px)/1.4 system-ui;
+    cursor: pointer;
+    box-shadow: 0 5px 12px #0056ac20;
+  }
+  footer {
+    border-top: 1px solid #e3eaf2;
+    margin-top: 22px;
+    padding-top: 14px;
+    color: #42516b;
+    font-size: clamp(15px, 2.6vw, 36px);
+  }
+  footer strong {
+    color: #0060b7;
+  }
+  input {
+    width: 100%;
+    padding: 14px;
+    border: 1px solid #a9c8e3;
+    border-radius: 12px;
+    font: inherit;
+    font-size: 20px;
+    text-align: center;
+    letter-spacing: 2px;
+    margin-bottom: 8px;
+  }
+  .hint {
+    font-size: clamp(13px, 2vw, 24px);
+    color: #52637a;
+    margin-bottom: 14px;
+  }
+  #err {
+    font-size: 15px;
+    color: #a12b2b;
+    margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="stripe"></div>
+  <div class="inside">
+    <div class="lock">
+      <svg viewBox="0 0 64 64" width="60%" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="13" y="29" width="38" height="28" rx="6"/>
+        <path d="M20 29V18a12 12 0 0 1 24 0v11"/>
+      </svg>
+    </div>
+    <div class="tag">VIP 專屬隱私保護文件</div>
+    <h1>${esc(title)}</h1>
+    <div class="sub">保單健檢・保障補強建議</div>
+    <p>請輸入您的出生年月日（共 7 碼）開啟檢視</p>
+    <form id="f">
+      <input id="p" type="password" inputmode="numeric" maxlength="7" placeholder="請輸入出生年月日 7 碼（例如：0750815）" aria-label="出生年月日7碼密碼" required hidden disabled>
+      <div id="h" class="hint" hidden>提示：密碼為民國出生年月日共 7 碼（例如：0750815）</div>
+      <button id="b" type="submit">開啟專屬檢視報告 ➜</button>
+      <div id="err" role="status"></div>
+    </form>
+    <footer>專屬顧問｜<strong>陳姵彣</strong></footer>
+  </div>
+</div>
+<script>
+  const payload = ${JSON.stringify(data)};
+  const f = document.getElementById('f'),
+        p = document.getElementById('p'),
+        h = document.getElementById('h'),
+        b = document.getElementById('b'),
+        err = document.getElementById('err');
+
+  p.addEventListener('input', () => {
+    p.value = p.value.replace(/\\D/g, '').slice(0, 7);
+  });
+
+  b.addEventListener('click', e => {
+    if (p.hidden) {
+      e.preventDefault();
+      p.hidden = false;
+      h.hidden = false;
+      p.disabled = false;
+      p.focus();
+      b.textContent = '解鎖保障檢視報告 ➜';
+    }
+  });
+
+  const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!payload) {
+      err.textContent = '目前為預覽模式，實際加密檔案可在此輸入 7 碼出生年月日解鎖。';
+      return;
+    }
+    b.disabled = true;
+    err.textContent = '驗證中…';
+    try {
+      const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(p.value.trim()), 'PBKDF2', false, ['deriveKey']);
+      let result;
+      for (const slot of payload) {
+        try {
+          const key = await crypto.subtle.deriveKey(
+            { name: 'PBKDF2', salt: bytes(slot.s), iterations: 600000, hash: 'SHA-256' },
+            base,
+            { name: 'AES-GCM', length: 256 },
+            false,
+            ['decrypt']
+          );
+          result = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(slot.i) }, key, bytes(slot.c));
+          break;
+        } catch {}
+      }
+      if (!result) throw Error();
+      const blob = new Blob([result], { type: 'text/html;charset=utf-8' });
+      location.replace(URL.createObjectURL(blob));
+    } catch {
+      err.textContent = '無法解鎖，請確認出生年月日 7 碼密碼是否正確。';
+      b.disabled = false;
+    }
+  });
+<\/script>
+</body>
+</html>`;
+    }
+
+    /**
+     * 使用 Web Crypto API (PBKDF2 + AES-GCM 256) 進行加密
+     */
+    async function encrypt(raw, password) {
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+      const key = await crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt, iterations: rounds, hash: 'SHA-256' },
+        base,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt']
+      );
+      return {
+        s: b64(salt),
+        i: b64(iv),
+        c: b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, raw)))
+      };
+    }
+
+    // 即時更新下方「客戶畫面預覽」
+    function preview() {
+      $('preview').srcdoc = page($('name').value.trim() || '張小姐', null);
+    }
+    $('name').addEventListener('input', preview);
+    preview();
+
+    // 執行加密與下載檔案
+    $('go').onclick = async () => {
+      const file = $('file').files[0];
+      const pw = $('pw').value.trim();
+      const admin = $('admin').value.trim();
+      const name = $('name').value.trim();
+      const statusEl = $('status');
+
+      statusEl.classList.remove('error');
+
+      if (!file) {
+        statusEl.classList.add('error');
+        statusEl.textContent = '請先選擇原始 HTML 檔案。';
+        return;
+      }
+      if (!/^\d{7}$/.test(pw)) {
+        statusEl.classList.add('error');
+        statusEl.textContent = '客戶密碼請輸入 7 碼數字（出生年月日，例如：0750815）。';
+        return;
+      }
+      if (admin && admin.length < 12) {
+        statusEl.classList.add('error');
+        statusEl.textContent = '管理員密碼若填寫，請至少輸入 12 碼。';
+        return;
+      }
+      if (admin && admin === pw) {
+        statusEl.classList.add('error');
+        statusEl.textContent = '管理員密碼必須不同於客戶密碼。';
+        return;
+      }
+
+      $('go').disabled = true;
+      statusEl.textContent = '加密中…';
+
+      try {
+        const raw = await file.arrayBuffer();
+        const slots = [await encrypt(raw, pw)];
+        if (admin) slots.push(await encrypt(raw, admin));
+
+        const url = URL.createObjectURL(new Blob([page(name, slots)], { type: 'text/html;charset=utf-8' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = ($('filename').value.trim() || 'vip-report.html').replace(/\.html?$/i, '') + '.html';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+
+        statusEl.textContent = '已產生加密檔案；請上傳至 GitHub Pages 後測試解鎖。';
+      } catch (e) {
+        statusEl.classList.add('error');
+        statusEl.textContent = '加密失敗：請使用支援 Web Crypto 的 HTTPS 瀏覽器。';
+      } finally {
+        $('go').disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>
